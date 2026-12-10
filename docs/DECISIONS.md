@@ -319,6 +319,21 @@ The patch retains upstream metadata and licenses. Egui upgrades must review
 
 ## Input and text
 
+### Walking into College NPCs and readable conversation text
+
+Ordinary conversations accept movement into an available NPC's collision circle,
+as the College's onboarding instruction promises. The client uses the existing
+authored actor geometry, player radius and movement plan; proximity alone does not
+activate a conversation. Closing one keeps that NPC disarmed until the wizard
+leaves its interaction range. Clicking, Interact and service shortcuts remain
+available. Scripted College admission retains its own contact clock and owner.
+
+Startup status and conversation text use scalable fonts for readable browser UI.
+The original small bitmap glyphs cannot gain detail on a Retina or enlarged display.
+Conversation text uses the already bundled Alegreya faces while retaining authored
+wrapping, baseline spacing, emphasis, content and scrolling. This is a presentation
+choice for legibility, not a claim that the original game shipped outline fonts.
+
 ### Optional Inventory and Skills navigation
 
 Inventory's configured binding returns one open Sack at a time, then closes at

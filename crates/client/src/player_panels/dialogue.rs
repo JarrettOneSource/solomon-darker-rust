@@ -360,6 +360,8 @@ impl PlayerPanels {
         c: &PanelCanvas<'_, '_>,
         s: &PlayerPanelSnapshot<'_>,
     ) -> Result<(), String> {
+        let canvas = c.with_outline_text();
+        let c = &canvas;
         let dialogue = self.dialogue.as_ref().expect("dialogue panel state");
         if let HubNpcChatContent::Selector(selector) = dialogue.content {
             return self.draw_selector(c, selector, s);

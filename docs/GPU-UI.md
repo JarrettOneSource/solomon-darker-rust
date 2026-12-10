@@ -149,6 +149,12 @@ then rotate for gameplay, rather than bypassing admission to test hidden control
 
 ## Text and accessibility
 
+The browser startup status uses text rasterized at the canvas's physical display
+resolution. College conversation headings, speech, choices and embedded selectors
+use the registered Alegreya outline faces, retaining the authored line breaks,
+baseline spacing, emphasis and scroll clock. These readable surfaces do not enlarge
+the stock bitmap font. Their rasterization follows both device density and UI scale.
+
 Stock bitmap fonts retain their authored metrics and glyph order. Licensed/system
 fonts use complete shaped runs, including kerning, combining marks, Arabic joins,
 and emoji clusters. Painting, caret movement, selection, wrapping, composition,
@@ -275,10 +281,19 @@ Source checks verify GPU ownership and resource paths. Browser journeys use
 ordinary input and read-only geometry/state observations. Review screenshots and
 collect page errors, console errors, failed requests, and cleanup results.
 
-`gpu-ui-atlas.cjs`, `gpu-loader-font.cjs`, and `gpu-mod-atlas.cjs` exercise the
-actual UI, loader and authored-frame owners. Build the client or loader with
+`gpu-loader-font.cjs` checks the shipped loading screen's outline text at normal
+and Retina density, after resizing, and through the completed startup handoff.
+Pass the running client's address as `URL`.
+
+`walk-to-talk.cjs` walks through College admission and into Provokatus using
+keyboard movement. It checks contact activation, readable conversation and
+selector text, resizing, dismissal while pressing into the NPC, and reopening
+after walking away and returning.
+
+`gpu-ui-atlas.cjs` and `gpu-mod-atlas.cjs` exercise the
+actual UI and authored-frame owners. Build the client with
 `--features browser-fixtures`, then pass its `wasm-bindgen --target web` output
-as `CLIENT_DIR` or `LOADER_DIR`. Their `FIXTURE_DIR` contains exact RGBA texels,
+as `CLIENT_DIR`. Their `FIXTURE_DIR` contains exact RGBA texels,
 exported with the existing native PNG decoder:
 
 ```sh

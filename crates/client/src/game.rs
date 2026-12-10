@@ -146,6 +146,7 @@ pub struct Game {
     mod_projection: Option<crate::mod_world_overlays::ModWorldProjection>,
     mod_viewport_size: Option<(i32, i32)>,
     input_aim: Option<Vec2>,
+    walked_into_npc: Option<(solomon_sim::hub::regions::HubRegion, HubInteractionId)>,
     has_game: bool,
     battle: Option<ActiveBattle>,
     battle_views: BattleViews,
@@ -323,6 +324,7 @@ impl Game {
                 mod_projection: None,
                 mod_viewport_size: None,
                 input_aim: None,
+                walked_into_npc: None,
                 has_game: false,
                 battle: None,
                 battle_views,
@@ -911,6 +913,7 @@ impl Game {
             }
         }
         self.interact_at_pointer(time)?;
+        self.interact_while_walking(input.movement, blocked, time)?;
         let mut session_input = GameSessionInput {
             aim: self.input_aim,
             movement: input.movement,

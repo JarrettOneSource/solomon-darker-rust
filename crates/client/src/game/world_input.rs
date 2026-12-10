@@ -6,13 +6,52 @@ use crate::player_panels::HubDialogueContext;
 use solomon_sim::Vec2;
 use solomon_sim::hub::interaction::{
     HubInteractionAvailability, HubInteractionId, hub_interaction_at_point,
-    hub_interaction_within_range,
+    hub_interaction_on_walk, hub_interaction_within_range,
 };
 use solomon_sim::input::{GameplayAim, project_stick_aim, project_world_pointer};
 
 use super::Game;
 
 impl Game {
+    pub(super) fn interact_while_walking(
+        &mut self,
+        movement: Vec2,
+        blocked: bool,
+        now: f64,
+    ) -> Result<(), String> {
+        if !self.has_game || self.session.boneyard.is_some() {
+            self.walked_into_npc = None;
+            return Ok(());
+        }
+        let participant = &self.session.participants[&self.local_player_id];
+        let wizard = &participant.wizard;
+        let availability = self.interaction_availability();
+        if let Some((region, id)) = self.walked_into_npc
+            && (region != wizard.region
+                || !hub_interaction_within_range(id, region, wizard.position, availability))
+        {
+            self.walked_into_npc = None;
+        }
+        if blocked
+            || self.panels.is_open()
+            || wizard.transition.is_some()
+            || participant.college_intro.is_some()
+            || movement == Vec2::ZERO
+        {
+            return Ok(());
+        }
+        if let Some(id) = hub_interaction_on_walk(
+            wizard.region,
+            wizard.position,
+            wizard.movement_plan(movement).delta,
+            availability,
+        ) && self.walked_into_npc != Some((wizard.region, id))
+        {
+            self.open_hub_dialogue(id, now)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn project_input_aim(&self, aim: Option<GameplayAim>) -> Option<Vec2> {
         let (camera, viewport) = self.scene_view();
         let wizard =
@@ -142,6 +181,8 @@ impl Game {
             eulogy_override: None,
             random_index,
         };
+        self.walked_into_npc =
+            Some((self.session.participants[&self.local_player_id].wizard.region, interaction));
         if interaction == HubInteractionId::ArchChancellor
             && self.session.participants[&self.local_player_id].college_intro.is_some_and(|intro| {
                 intro.phase == solomon_sim::hub::college_intro::CollegeIntroPhase::ArchDialogue

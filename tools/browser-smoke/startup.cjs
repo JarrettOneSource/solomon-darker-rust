@@ -6,6 +6,9 @@ const path = require('node:path');
 const {chromium} = require(path.resolve(process.env.PW));
 const ui = require('./gpu-ui.cjs');
 const {launchOwnedBrowser}=require('./browser-lifecycle.cjs');
+// The delayed-font case deliberately keeps document.fonts.ready pending.
+// The pinned Playwright screenshotter must capture that loading state as-is.
+process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = '1';
 const url = process.env.URL || 'http://127.0.0.1:4181/';
 const output = process.env.OUT || '/tmp/solomon-gpu-startup';
 const allCases=['cold','warm','delayedTitle','delayedFont','delayedWasm','delayedResidentMusic','failedRequiredTitle'];
@@ -434,7 +437,7 @@ async function main() {
     if(selected('delayedTitle'))receipt.delayedTitle=await heldAsset(browser,'delayed-title','**/assets/stock/Title.png');
     if(selected('delayedFont'))receipt.delayedFont=await heldAsset(browser,'delayed-font','**/assets/stock/fonts/cinzel-latin-500-normal.woff2');
     if(selected('delayedWasm'))receipt.delayedWasm=await heldAsset(browser,'delayed-wasm',
-      /\/solomon[-_]web(?:-[a-z0-9]+)?(?:_bg)?\.wasm(?:\?.*)?$/,{wasm:true});
+      /\/solomon[-_](?:web|client)(?:-[a-z0-9]+)?(?:_bg)?\.wasm(?:\?.*)?$/,{wasm:true});
     if(selected('delayedResidentMusic'))receipt.delayedResidentMusic=await heldAsset(browser,'delayed-resident-music',
       '**/assets/stock/audio/music/solomondarktheme.mp3',{fallback:true,keyboardDuringHold:true});
     if(selected('failedRequiredTitle'))receipt.failedRequiredTitle=await failedAsset(browser);

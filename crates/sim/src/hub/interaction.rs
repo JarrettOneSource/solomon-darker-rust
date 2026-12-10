@@ -323,6 +323,33 @@ pub fn hub_interaction_at_point(
     nearest_interaction(region, point, availability, false)
 }
 
+/// The conversation reached by walking into an available actor's collision circle.
+/// Use the movement plan's delta, not service range: passing or standing nearby is not contact.
+#[must_use]
+pub fn hub_interaction_on_walk(
+    region: HubRegion,
+    point: Vec2,
+    delta: Vec2,
+    availability: HubInteractionAvailability,
+) -> Option<HubInteractionId> {
+    let destination = Vec2::new(point.x + delta.x, point.y + delta.y);
+    HubInteractionId::ALL.into_iter().find(|&id| {
+        if (id == HubInteractionId::Skorcha && availability.skorcha_position.is_none())
+            || (id == HubInteractionId::Polisher && !availability.story_office)
+        {
+            return false;
+        }
+        let geometry = interaction_geometry(id, availability);
+        let toward = Vec2::new(geometry.position.x - point.x, geometry.position.y - point.y);
+        // Paintings are reached through their paired solid bodies, as with controller access.
+        let radius =
+            geometry.range_radius.unwrap_or(geometry.radius) + crate::hub::PLAYER_CHARACTER_RADIUS;
+        geometry.region == region
+            && toward.x * delta.x + toward.y * delta.y > 0.0
+            && squared_distance(destination, geometry.position) < radius * radius
+    })
+}
+
 fn nearest_interaction(
     region: HubRegion,
     point: Vec2,

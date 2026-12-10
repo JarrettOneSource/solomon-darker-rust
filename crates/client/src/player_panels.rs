@@ -10,6 +10,7 @@ mod inventory_drop;
 mod model;
 mod notebox;
 pub mod notices;
+mod readable_text;
 mod sack_pages;
 mod sack_rename;
 mod services;

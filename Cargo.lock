@@ -4257,7 +4257,6 @@ dependencies = [
  "js-sys",
  "serde_json",
  "solomon-graphics",
- "solomon-sim",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

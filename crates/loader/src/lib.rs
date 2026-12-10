@@ -3,15 +3,9 @@
 
 #![cfg(target_arch = "wasm32")]
 
-#[cfg(feature = "browser-fixtures")]
-mod atlas_fixture;
+mod text;
 
-use solomon_graphics::{
-    BlendMode, Quad, Renderer, Texture, TextureColorMode, TextureSampling, assets,
-};
-use solomon_sim::ui_text::{
-    UiFontName, UiTextSpec, layout_ui_text, measure_ui_text, ui_font, ui_glyph_ink_bounds,
-};
+use solomon_graphics::{BlendMode, Quad, Renderer, Texture, assets};
 use std::cell::{Cell, RefCell};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 use wasm_bindgen_futures::JsFuture;
@@ -54,7 +48,7 @@ struct Loader {
     canvas: HtmlCanvasElement,
     renderer: Renderer,
     art: Vec<Texture>,
-    font: Option<Texture>,
+    text: text::Text,
     progress: Progress,
     frame: u64,
     meshes: usize,
@@ -186,13 +180,14 @@ async fn boot() -> Result<(), String> {
             true,
         )
         .map_err(|e| format!("loader input ownership: {e:?}"))?;
+    let text = text::Text::new(&document)?;
     LOADER.with(|slot| {
         *slot.borrow_mut() = Some(Loader {
             window: window.clone(),
             canvas,
             renderer,
             art: Vec::new(),
-            font: None,
+            text,
             progress: Progress { stage: "Loading Solomon Dark".to_owned(), ..Default::default() },
             frame: 0,
             meshes: 0,
@@ -209,24 +204,6 @@ async fn boot() -> Result<(), String> {
     ACTIVE.with(|active| active.set(true));
     LOADER.with(|slot| slot.borrow_mut().as_mut().expect("loader is installed").render())?;
     start_animation()?;
-    let bytes =
-        js_sys::Uint8Array::from(include_bytes!("../../../web/assets/stock/Fonts.png").as_slice());
-    let sequence = js_sys::Array::of1(&bytes);
-    let options = web_sys::BlobPropertyBag::new();
-    options.set_type("image/png");
-    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&sequence, &options)
-        .map_err(|e| format!("loader font bitmap: {e:?}"))?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob)
-        .map_err(|e| format!("loader font URL: {e:?}"))?;
-    let font = assets::load_image(&url).await;
-    web_sys::Url::revoke_object_url(&url).map_err(|e| format!("loader font URL cleanup: {e:?}"))?;
-    let font = font?;
-    LOADER.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        let loader = slot.as_mut().ok_or("loader retired before font decode")?;
-        loader.font = Some(loader.renderer.upload(&font)?);
-        Ok::<_, String>(())
-    })?;
     let promises = js_sys::Array::new();
     for (name, _) in ART {
         let path = format!("assets/stock/{name}");
@@ -355,7 +332,7 @@ impl Loader {
                 self.record(id, label, "img", bounds);
             }
         }
-        if self.font.is_some() {
+        {
             let size = (width * 0.0105).clamp(11.52, 16.0) / self.scale;
             let top = self.logical[1] / 2.0 + self.logical[0] * 0.11;
             self.text(
@@ -365,21 +342,17 @@ impl Loader {
                 size,
                 0xffffff,
                 None,
-            );
+            )?;
             if !self.progress.item.is_empty() {
-                let item = fit_text(
-                    &format!("Current item: {}", self.progress.item),
-                    size * 0.82,
-                    (width * 0.82).min(672.0) / self.scale,
-                );
+                let item = format!("Current item: {}", self.progress.item);
                 self.text(
                     "loader:current-item",
                     &item,
                     top + size * 2.5,
                     size * 0.82,
                     0xb8c9ef,
-                    None,
-                );
+                    Some((width * 0.82).min(672.0) / self.scale),
+                )?;
             }
             if self.progress.total > 0 {
                 self.text(
@@ -389,7 +362,7 @@ impl Loader {
                     size * 0.75,
                     0x91a8d7,
                     None,
-                );
+                )?;
             }
             if let Some(message) = self.progress.error.clone() {
                 self.text(
@@ -399,7 +372,7 @@ impl Loader {
                     size,
                     0xead8aa,
                     Some(self.logical[0] * 0.8),
-                );
+                )?;
             }
         }
         self.renderer.flush();
@@ -416,7 +389,7 @@ impl Loader {
                     "pixelsPerPoint":f64::from(self.canvas.width())/f64::from(self.viewport[0])},
                 "capture":{"pointer":true,"keyboard":true,"text":false},
                 "draw":{"meshes":self.meshes,"triangles":self.triangles,
-                    "textures":self.art.len()+usize::from(self.font.is_some())},
+                    "textures":self.art.len()+self.text.texture_count()},
                 "splashImagesReady":self.art.len(),"widgets":self.widgets,
             }).to_string();
         });
@@ -437,57 +410,24 @@ impl Loader {
         size: f32,
         tint: u32,
         max_width: Option<f32>,
-    ) {
-        let font_name = UiFontName::Body;
-        let mut spec =
-            UiTextSpec::new(font_name, text, f64::from(self.logical[0] / 2.0), f64::from(baseline));
-        spec.scale = f64::from(size) / ui_font(font_name).metrics[0];
-        spec.tint = tint;
-        spec.max_width = max_width.map(f64::from);
-        let layout = layout_ui_text(&spec);
-        let Some(texture) = self.font.as_ref() else {
-            return;
-        };
-        let mut bounds = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
-        self.renderer.draw_sampled(TextureSampling::Nearest, |renderer| {
-            for glyph in &layout.glyphs {
-                let ink = ui_glyph_ink_bounds(glyph);
-                let [x, y, w, h] = glyph.glyph.frame;
-                let left = ink.left as f32;
-                let top = ink.top as f32;
-                let right = left + ink.width as f32;
-                let bottom = top + ink.height as f32;
-                bounds = [
-                    bounds[0].min(left),
-                    bounds[1].min(top),
-                    bounds[2].max(right),
-                    bounds[3].max(bottom),
-                ];
-                renderer.draw_quad_with_color_mode(
-                    &texture.clamped_to(glyph.glyph.frame.map(|value| value as f32)),
-                    [x as f32, y as f32, w as f32, h as f32],
-                    [[left, top], [right, top], [right, bottom], [left, bottom]],
-                    [[
-                        f32::from((tint >> 16) as u8) / 255.0,
-                        f32::from((tint >> 8) as u8) / 255.0,
-                        f32::from(tint as u8) / 255.0,
-                        1.0,
-                    ]; 4],
-                    BlendMode::Normal,
-                    TextureColorMode::AlphaMask,
-                );
-                self.meshes += 1;
-                self.triangles += 2;
-            }
-        });
-        if bounds[0].is_finite() {
-            self.record(
-                id,
-                text,
-                if id == "loader:error" { "alert" } else { "status" },
-                [bounds[0], bounds[1], bounds[2] - bounds[0], bounds[3] - bounds[1]],
-            );
-        }
+    ) -> Result<(), String> {
+        let bounds = self.text.paint(
+            &mut self.renderer,
+            id,
+            text,
+            [self.logical[0] / 2.0, baseline],
+            text::Style {
+                size,
+                density: self.canvas.width() as f32 / self.logical[0],
+                max_width,
+                wrap: id == "loader:error",
+                tint,
+            },
+        )?;
+        self.meshes += 1;
+        self.triangles += 2;
+        self.record(id, text, if id == "loader:error" { "alert" } else { "status" }, bounds);
+        Ok(())
     }
 
     fn record(&mut self, id: &str, label: &str, role: &str, bounds: [f32; 4]) {
@@ -506,20 +446,6 @@ impl Loader {
             "enabled": true, "focused": false,
         }));
     }
-}
-
-fn fit_text(text: &str, size: f32, width: f32) -> String {
-    let scale = f64::from(size) / ui_font(UiFontName::Body).metrics[0];
-    if measure_ui_text(text, UiFontName::Body, scale) <= f64::from(width) {
-        return text.to_owned();
-    }
-    let mut shortened = text.to_owned();
-    while !shortened.is_empty()
-        && measure_ui_text(&format!("{shortened}..."), UiFontName::Body, scale) > f64::from(width)
-    {
-        shortened.pop();
-    }
-    shortened + "..."
 }
 
 fn stage_label(stage: &str) -> &str {
@@ -545,9 +471,7 @@ impl Drop for Loader {
         for texture in &self.art {
             self.renderer.destroy_texture(texture);
         }
-        if let Some(font) = &self.font {
-            self.renderer.destroy_texture(font);
-        }
+        self.text.destroy(&self.renderer);
         self.canvas.remove();
     }
 }

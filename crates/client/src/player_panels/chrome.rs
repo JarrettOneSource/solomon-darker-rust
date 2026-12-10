@@ -11,7 +11,7 @@ use solomon_sim::economy::HubInventoryItem;
 use solomon_sim::hub::interaction::HubNpcSelectorId;
 use solomon_sim::hud::{HudRect, inventory_item_icon_tints, inventory_item_icon_transform};
 use solomon_sim::profile::WizardElement;
-use solomon_sim::ui_text::{UiFontName, UiTextLayout, UiTextSpec};
+use solomon_sim::ui_text::{UiFontName, UiTextAlign, UiTextLayout, UiTextSpec};
 use std::cell::RefCell;
 
 /// A clickable region painted this frame: its target, NPC selector, hit and paint rectangles and
@@ -34,6 +34,7 @@ pub(crate) struct PanelCanvas<'a, 'gpu> {
     pub alpha: f32,
     pub enabled: bool,
     direct: bool,
+    outline_text: bool,
     blend: solomon_graphics::BlendMode,
     namespace: &'static str,
     hits: &'a RefCell<Vec<PanelHit>>,
@@ -58,6 +59,7 @@ impl<'a, 'gpu> PanelCanvas<'a, 'gpu> {
             hits,
             events,
             direct: false,
+            outline_text: false,
             blend: solomon_graphics::BlendMode::Normal,
             namespace: "panel",
         }
@@ -73,6 +75,7 @@ impl<'a, 'gpu> PanelCanvas<'a, 'gpu> {
             hits: self.hits,
             events: self.events,
             direct: self.direct,
+            outline_text: self.outline_text,
             blend: self.blend,
             namespace: self.namespace,
         }
@@ -88,6 +91,7 @@ impl<'a, 'gpu> PanelCanvas<'a, 'gpu> {
             hits: self.hits,
             events: self.events,
             direct: self.direct,
+            outline_text: self.outline_text,
             blend: self.blend,
             namespace: self.namespace,
         }
@@ -109,6 +113,11 @@ impl<'a, 'gpu> PanelCanvas<'a, 'gpu> {
     pub fn direct(&self) -> Self {
         let mut c = self.at(0.0, 0.0);
         c.direct = true;
+        c
+    }
+    pub fn with_outline_text(&self) -> Self {
+        let mut c = self.at(0.0, 0.0);
+        c.outline_text = true;
         c
     }
     pub fn additive(&self) -> Self {
@@ -156,6 +165,10 @@ impl<'a, 'gpu> PanelCanvas<'a, 'gpu> {
         );
     }
     pub fn text(&self, spec: &UiTextSpec<'_>) {
+        if self.outline_text {
+            self.layout_aligned(&solomon_sim::ui_text::layout_ui_text(spec), spec.align);
+            return;
+        }
         crate::gpu_ui::paint_stock_text(
             self.frame,
             &self.painter,
@@ -168,16 +181,12 @@ impl<'a, 'gpu> PanelCanvas<'a, 'gpu> {
         );
     }
     pub fn labeled_text(&self, id: &str, spec: &UiTextSpec<'_>) {
-        let layout = crate::gpu_ui::paint_stock_text(
-            self.frame,
-            &self.painter,
-            &UiTextSpec {
-                x: spec.x + self.origin.x as f64,
-                y: spec.y + self.origin.y as f64,
-                alpha: spec.alpha * self.alpha as f64,
-                ..*spec
-            },
-        );
+        self.text(spec);
+        let layout = solomon_sim::ui_text::layout_ui_text(&UiTextSpec {
+            x: spec.x + self.origin.x as f64,
+            y: spec.y + self.origin.y as f64,
+            ..*spec
+        });
         let bounds = layout.glyphs.iter().fold(Rect::NOTHING, |bounds, glyph| {
             let ink = solomon_sim::ui_text::ui_glyph_ink_bounds(glyph);
             bounds.union(Rect::from_min_size(
@@ -197,11 +206,22 @@ impl<'a, 'gpu> PanelCanvas<'a, 'gpu> {
         self.frame.record_value(id, spec.text, None);
     }
     pub fn layout(&self, layout: &UiTextLayout) {
+        self.layout_aligned(layout, UiTextAlign::Left);
+    }
+    fn layout_aligned(&self, layout: &UiTextLayout, align: UiTextAlign) {
         let mut layout = layout.clone();
         for glyph in &mut layout.glyphs {
             glyph.center_x += self.origin.x as f64;
             glyph.center_y += self.origin.y as f64;
             glyph.alpha *= self.alpha as f64;
+        }
+        if self.outline_text {
+            for line in &mut layout.lines {
+                line.x += self.origin.x as f64;
+                line.baseline_y += self.origin.y as f64;
+            }
+            super::readable_text::paint(self.frame, &self.painter, &layout, align);
+            return;
         }
         crate::gpu_ui::paint_text_layout(self.frame, &self.painter, &layout);
     }
