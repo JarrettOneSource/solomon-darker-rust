@@ -11,6 +11,7 @@ pub const PLAYER_INITIAL_MANA: f64 = 100.0;
 pub const PLAYER_HEALTH_RECOVERY_PER_TICK: f64 = 0.001;
 pub const PLAYER_MANA_RECOVERY_PER_TICK: f64 = 0.1;
 pub const PLAYER_LETHAL_HEALTH: f64 = -10.0;
+pub const RESPAWN_SHIELD_TICKS: u64 = 5 * crate::constants::TICK_RATE_HZ as u64;
 pub const PLAYER_DEATH_PRESENTATION_DURATION_TICKS: u64 = 500;
 const DEATH_PRESENTATION_TICKS: u64 = 300;
 const DEATH_PRESENTATION_MAXIMUM_HELD_TICK: u64 = 298;
@@ -95,6 +96,9 @@ pub fn step_puppet_hit_timer(mut timer: f64, elapsed_ticks: u64) -> f64 {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "persistence", derive(serde::Serialize, serde::Deserialize))]
 pub struct PlayerCombatState {
+    /// Wave respawns grant time, independent of the cast spell's absorption pool.
+    #[cfg_attr(feature = "persistence", serde(default, skip_serializing_if = "no_respawn_shield"))]
+    pub respawn_shield_ticks_remaining: u64,
     pub rescue_protection: crate::player_rescue::PlayerRescueProtection,
     pub hit_feedback: PuppetHitState,
     pub circle_slow_ticks_remaining: u64,
@@ -147,6 +151,12 @@ impl Default for PlayerCombatTickOptions {
     }
 }
 
+// Keep the pre-shield save and snapshot shape outside the five-second window.
+#[cfg(feature = "persistence")]
+fn no_respawn_shield(ticks: &u64) -> bool {
+    *ticks == 0
+}
+
 impl Default for PlayerCombatState {
     fn default() -> Self {
         Self::new()
@@ -157,6 +167,7 @@ impl PlayerCombatState {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            respawn_shield_ticks_remaining: 0,
             rescue_protection: crate::player_rescue::PlayerRescueProtection::default(),
             hit_feedback: PuppetHitState::default(),
             circle_slow_ticks_remaining: 0,
@@ -228,6 +239,7 @@ impl PlayerCombatState {
         require_nonnegative(damage, "player damage");
         require_nonnegative(hit_strength, "player hit strength");
         if damage == 0.0
+            || self.respawn_shield_ticks_remaining > 0
             || matches!(self.life_state, PlayerLifeState::Dying | PlayerLifeState::Spectating)
         {
             return;
@@ -348,11 +360,12 @@ impl PlayerCombatState {
         self.poison_ticks_remaining = if poisoned { self.poison_ticks_remaining - 1 } else { 0 };
         self.poison_before_cold = self.poison_ticks_remaining > 0
             && (self.cold_slow_ticks_remaining == 0 || self.poison_before_cold);
-        let health_damage = if poisoned {
+        let health_damage = if poisoned && self.respawn_shield_ticks_remaining == 0 {
             player_poison_health_damage(self.current_health, poison_damage)
         } else {
             0.0
         };
+        self.respawn_shield_ticks_remaining = self.respawn_shield_ticks_remaining.saturating_sub(1);
         self.current_health = (self.current_health - health_damage
             + options.health_recovery_per_tick)
             .min(self.maximum_health);
@@ -377,6 +390,7 @@ impl PlayerCombatState {
             return;
         }
         self.rescue_protection = crate::player_rescue::PlayerRescueProtection::default();
+        self.respawn_shield_ticks_remaining = RESPAWN_SHIELD_TICKS;
         self.current_health = self.maximum_health;
         self.current_mana = self.maximum_mana;
         self.death_age_ticks = 0;
@@ -467,6 +481,37 @@ pub fn player_poison_health_damage(current_health: f64, amount: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wave_respawn_shield_protects_for_five_seconds_without_spending_mana() {
+        let mut player = PlayerCombatState::new();
+        player.respawn();
+        player.damage(100.0, 0, true, 1.0);
+        assert!(player.step(PlayerCombatTickOptions::default()).began_death_epoch);
+        player.set_spectating();
+        player.respawn();
+        assert!(player.try_debit_mana(20.0));
+        for tick in 1..=500 {
+            player.damage(1000.0, tick, true, 1.0);
+            assert_eq!(player.current_health, PLAYER_INITIAL_HEALTH, "tick {tick}");
+            assert_eq!(player.last_damage_tick, None);
+            player.step(PlayerCombatTickOptions {
+                mana_recovery_per_tick: 0.0,
+                ..Default::default()
+            });
+            assert_eq!(player.current_mana, PLAYER_INITIAL_MANA - 20.0);
+        }
+        player.damage(5.0, 501, true, 1.0);
+        assert_eq!(player.current_health, PLAYER_INITIAL_HEALTH - 5.0);
+        assert_eq!(player.last_damage_tick, Some(501));
+        player.damage(100.0, 502, false, 1.0);
+        player.respawn();
+        player.damage(1000.0, 503, false, 1.0);
+        assert_eq!(player.current_health, PLAYER_INITIAL_HEALTH);
+        player.reset_for_new_run();
+        player.damage(5.0, 504, false, 1.0);
+        assert_eq!(player.current_health, PLAYER_INITIAL_HEALTH - 5.0);
+    }
 
     #[test]
     fn death_begins_below_zero_and_keeps_collision_until_the_burst_frame() {

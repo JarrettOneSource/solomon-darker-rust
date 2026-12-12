@@ -319,7 +319,7 @@ fn all_secondary_stock_draw_plans_replay_source_actor_snapshots() {
             magic_shield_pulse_ticks: value["magicShieldPulseTicks"].as_u64().unwrap(),
             ..SecondaryPlayerState::default()
         };
-        let actual = player_magic_shield_plan(Some(&player), case["tick"].as_f64().unwrap());
+        let actual = player_magic_shield_plan(Some(&player), case["tick"].as_f64().unwrap(), 0);
         assert_snapshot(
             &json!({
                 "alpha": actual.alpha,

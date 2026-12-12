@@ -362,6 +362,58 @@ fn player_contacts_replay_delayed_statuses_reflections_web_births_and_feedback_e
 }
 
 #[test]
+fn respawn_shield_intercepts_contacts_before_the_cast_spell_and_hostile_statuses() {
+    use solomon_sim::secondary::SecondarySimulationState;
+    let (mut player, mut wizard, _) = player::configured_player(&json!({}));
+    player.combat.current_health = -10.0;
+    player.combat.respawn();
+    let mut secondary = SecondarySimulationState::new(42);
+    let spell = secondary.players.entry("owner".into()).or_default();
+    spell.magic_shield_absorb = 100.0;
+    spell.magic_shield_maximum = 100.0;
+    let mut lighting = PlayerLightingState::new(PainterRegistration {
+        manager_lane: WorldManagerLane::Actor,
+        registration_ordinal: 1,
+    });
+    let mut contact = EnemyPlayerDamage::new(1, 1, "owner".into());
+    contact.webbed_strength = Some(20.0);
+    contact.physical_damage = 1.0;
+    let mut circle = EnemyPlayerDamage::new(2, 2, "owner".into());
+    circle.tragic_circle = true;
+    let mut world = world();
+    for remaining in [1, 0] {
+        player.combat.respawn_shield_ticks_remaining = remaining;
+        let result = apply_player_contacts(
+            PlayerContactContext {
+                enhanced_effects: true,
+                players: &mut [PlayerContactPlayer {
+                    player_id: "owner",
+                    player: &mut player,
+                    wizard: &mut wizard,
+                    lighting: &mut lighting,
+                }],
+                world: &mut world,
+                secondary: &mut secondary,
+                tick: 501 - remaining,
+                painter_order: &mut WorldPainterOrder::default(),
+                screen_flashes: &mut Default::default(),
+            },
+            &[contact.clone(), circle.clone()],
+        );
+        if remaining == 1 {
+            assert!(result.applied_player_damage.is_empty());
+            assert_eq!(secondary.players["owner"].magic_shield_absorb, 100.0);
+            assert_eq!(player.combat.current_mana, player.combat.maximum_mana);
+            assert_eq!(player.combat.circle_slow_ticks_remaining, 0);
+        } else {
+            assert_eq!(secondary.players["owner"].magic_shield_absorb, 75.0);
+            assert!(player.combat.current_mana < player.combat.maximum_mana);
+            assert_eq!(player.combat.circle_slow_ticks_remaining, 20);
+        }
+    }
+}
+
+#[test]
 fn interleaved_participant_and_golem_contacts_keep_one_global_source_epoch() {
     let fixture: Value = serde_json::from_str(include_str!(
         "fixtures/website/player-contact-multiplayer-goldens.json"

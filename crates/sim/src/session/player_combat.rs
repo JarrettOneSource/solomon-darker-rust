@@ -236,6 +236,7 @@ pub fn step_player_combat_with_extensions(
         &player.combat.rescue_protection,
     );
     let poison_active = player.combat.life_state == PlayerLifeState::Alive
+        && player.combat.respawn_shield_ticks_remaining == 0
         && player.combat.poison_ticks_remaining > 0;
     let contact = if poison_active {
         Some(resolve_player_harmful_contact(

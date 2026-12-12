@@ -372,20 +372,13 @@ impl PlayerProgressionState {
         {
             return false;
         }
-        let selected_rank = if chosen.skill_id == SPELL_WELDING_SKILL_ID {
-            1
-        } else {
-            rank + if chosen.insight { 2 } else { 1 }
-        };
-        let next_rank = if chosen.skill_id == SPELL_WELDING_SKILL_ID {
-            selected_rank
-        } else {
-            entry.maximum_level.min(if owned_hagatha_selectors.contains(&6) {
-                selected_rank.max(2)
-            } else {
-                selected_rank
-            })
-        };
+        // Retail 0x0067172B and 0x00671749 each apply Revelation before the next increment.
+        let acquisitions = if chosen.insight { 2 } else { 1 };
+        let mut next_rank = rank;
+        for _ in 0..acquisitions {
+            next_rank = hagatha_revelation_rank(next_rank + 1, owned_hagatha_selectors)
+                .min(entry.maximum_level);
+        }
         book.permanent_ranks[chosen.skill_id] = next_rank;
         book.effective_ranks[chosen.skill_id] = next_rank;
         if rank == 0 && !book.learned_skill_order.contains(&chosen.skill_id) {
@@ -397,7 +390,7 @@ impl PlayerProgressionState {
             book.weld_component_ranks =
                 Some(build.component_skill_ids.map(|id| book.effective_ranks[id]));
         }
-        self.apply_acquisition_offer_seeds(gameplay_rng, if chosen.insight { 2 } else { 1 });
+        self.apply_acquisition_offer_seeds(gameplay_rng, acquisitions);
         self.forced_offer_skill_ids.clear();
         if !self.pending_levels.is_empty() {
             self.pending_levels.remove(0);
@@ -724,9 +717,10 @@ pub fn build_player_skill_offer(
         selected.retain(|option| started_or_dependent(option.skill_id, book));
     }
     general.extend(root_priority);
-    let mut attempts = 0;
+    // An empty focused pool cannot reach the native attempt-100 expansion by drawing.
+    let mut attempts = if general.is_empty() { 99 } else { 0 };
     let mut category_one_collisions = 0;
-    while selected.len() < desired && !general.is_empty() && attempts < 200 {
+    while selected.len() < desired && attempts < 200 {
         attempts += 1;
         if attempts == 100 {
             for skill_id in 8..=79 {
@@ -735,6 +729,9 @@ pub fn build_player_skill_offer(
                 {
                     general.push(skill_id);
                 }
+            }
+            if general.is_empty() {
+                break;
             }
         }
         let skill_id = general[rng.draw_integer(general.len() as i32) as usize];
@@ -929,6 +926,93 @@ impl SkillBookState {
 mod tests {
     use super::*;
     use crate::profile::WizardDiscipline;
+
+    #[test]
+    fn a_capped_build_still_gets_a_playable_offer_after_learned_skill_pruning() {
+        let mut book = SkillBookState::new(WizardElement::Ether, WizardDiscipline::Mind);
+        for id in [74, 76, 78, 79] {
+            book.unlock_advanced(id);
+        }
+        for id in [8, 9, 10, 11, 13, 54, 55, 58, 62] {
+            book.grant_ranks(id, SKILL_CATALOG[id].cap_level - book.permanent_ranks[id]);
+        }
+        for seed in [2, 0, 1, 3, 4, 5, 6, 7] {
+            let mut progression = PlayerProgressionState::new(seed);
+            progression.level = 53;
+            progression.experience = f64::from(LEVEL_THRESHOLDS[53]);
+            let mut rng = Rng::new(i64::from(seed));
+            progression.grant_experience(
+                &book,
+                &mut PlayerCombatState::new(),
+                1.0,
+                &mut rng,
+                false,
+            );
+            let offer = progression.pending_offer.as_ref().unwrap();
+            assert_eq!(offer.level, 54);
+            assert_eq!(offer.options.len(), 3, "seed {seed}");
+            for (index, option) in offer.options.iter().enumerate() {
+                assert!(skill_passes_offer_eligibility(option.skill_id, 54, &book));
+                assert!(
+                    !offer.options[..index].iter().any(|other| other.skill_id == option.skill_id)
+                );
+                let mut candidate = progression.clone();
+                assert!(candidate.choose_skill(
+                    &mut book.clone(),
+                    PlayerSkillChoice {
+                        choice_index: index,
+                        offer_sequence: offer.sequence,
+                        skill_id: option.skill_id,
+                    },
+                    &mut rng.clone(),
+                    &[]
+                ));
+                assert!(candidate.pending_levels.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn revelation_raises_the_first_acquisition_before_insight_grants_the_second() {
+        for skill in &SKILL_CATALOG[8..=79] {
+            let skill_id = skill.id;
+            if skill_category(skill_id) == Some(4) || skill.maximum_level < 3 {
+                continue;
+            }
+            let element = match skill_id {
+                8 | 11 => WizardElement::Fire,
+                _ => WizardElement::Ether,
+            };
+            let mut book = SkillBookState::new(element, WizardDiscipline::Arcane);
+            let mut expected_order = book.learned_skill_order.clone();
+            expected_order.push(skill_id);
+            let mut progression = PlayerProgressionState::new(1);
+            progression.level = 30;
+            progression.pending_levels.push(30);
+            progression.pending_offer = Some(PlayerSkillOffer {
+                automatic_choice_index: None,
+                level: 30,
+                options: vec![PlayerSkillOfferOption {
+                    skill_id,
+                    target_rank: 1,
+                    insight: true,
+                    weld_build_id: None,
+                }],
+                sequence: 1,
+            });
+            let mut rng = Rng::new(4);
+            let mut expected_rng = rng.clone();
+            expected_rng.draw_integer(1_000_000);
+            let second_seed = expected_rng.draw_integer(1_000_000);
+            let choice = PlayerSkillChoice { choice_index: 0, offer_sequence: 1, skill_id };
+            assert!(progression.choose_skill(&mut book, choice, &mut rng, &[6]));
+            assert_eq!(book.permanent_ranks[skill_id], 3, "{}", skill.name);
+            assert_eq!(book.effective_ranks[skill_id], 3, "{}", skill.name);
+            assert_eq!(book.learned_skill_order, expected_order);
+            assert_eq!(progression.offer_seed, second_seed as u32);
+            assert_eq!(rng, expected_rng);
+        }
+    }
 
     #[test]
     fn crossing_the_first_experience_threshold_heals_and_opens_a_real_skill_offer() {

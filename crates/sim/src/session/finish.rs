@@ -243,6 +243,13 @@ impl GameSession {
             };
             if participant.player.combat.current_health <= 0.0 {
                 participant.player.combat.respawn();
+                // A corpse consumed by Ether Drain no longer hides the returning wizard.
+                participant.player.combat.corpse_consumed = false;
+                participant.lighting.death_weapon_painter_registration = None;
+                let epoch = participant.player.combat.death_epoch;
+                world
+                    .death_weapons
+                    .retain(|actor| actor.owner_id != *id || actor.death_epoch != epoch);
                 participant.wizard.position = world.loaded.scene.spawn.position;
                 participant.wizard.velocity = Vec2::ZERO;
                 participant.wizard.primary_cast.reset();

@@ -172,6 +172,11 @@ fn migrate_boulder_guidance_fields(
 /// Host files also retain detached records outside the live map. Apply the same
 /// constructor/index preconditions before either kind of participant is admitted.
 pub fn validate_participant(participant: &SessionParticipant) -> Result<(), String> {
+    if participant.player.combat.respawn_shield_ticks_remaining
+        > solomon_sim::combat::RESPAWN_SHIELD_TICKS
+    {
+        return Err("The saved wizard has an invalid respawn shield duration".into());
+    }
     let book = &participant.player.book;
     if book.primary_skill_id >= SKILL_ROW_COUNT
         || book.element_root >= 8
@@ -317,6 +322,20 @@ mod tests {
         let mut changed_geometry = checkpoint;
         changed_geometry.boneyard.as_mut().unwrap().geometry_sha256 = "changed".into();
         assert!(load_boneyard(&changed_geometry).is_err());
+    }
+
+    #[test]
+    fn respawn_protection_survives_restart_without_restarting_the_timer() {
+        let mut game = fresh_session();
+        game.participants.get_mut("ally").unwrap().player.combat.respawn_shield_ticks_remaining =
+            317;
+        let checkpoint = game.checkpoint();
+        let restored = decode(&encode(&checkpoint).unwrap()).unwrap();
+        assert_eq!(restored.participants["ally"].player.combat.respawn_shield_ticks_remaining, 317);
+        assert_eq!(restored.participants["local"].player.combat.respawn_shield_ticks_remaining, 0);
+        game.participants.get_mut("ally").unwrap().player.combat.respawn_shield_ticks_remaining =
+            501;
+        assert!(encode(&game.checkpoint()).unwrap_err().contains("respawn shield duration"));
     }
 
     #[test]

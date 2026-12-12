@@ -417,7 +417,7 @@ impl SecondaryView {
         player: Option<&SecondaryPlayerState>,
         tick: f64,
     ) {
-        let plan = player_magic_shield_plan(player, tick);
+        let plan = player_magic_shield_plan(player, tick, 0);
         if !plan.visible {
             return;
         }

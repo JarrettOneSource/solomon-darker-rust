@@ -5,7 +5,7 @@ use solomon_sim::belt::{
     BELT_SLOT_COUNT, PLAYER_BELT_SLOT_COUNT, PlayerBeltComponent, belt_owned_item,
     inventory_item_can_bind_to_belt, is_belt_skill,
 };
-use solomon_sim::combat::PlayerCombatState;
+use solomon_sim::combat::{PlayerCombatState, RESPAWN_SHIELD_TICKS};
 use solomon_sim::economy::HubEconomyState;
 use solomon_sim::profile::{
     PlayerConcentrationSlot, PlayerProgressionState, PlayerSkillRuntimeState,
@@ -164,6 +164,9 @@ pub(super) fn normalize(value: &Value, version: u64, tick: u64) -> Result<Value,
     {
         let mut progression =
             record(value, &format!("game save player progression {index}"))?.clone();
+        if let Some(ticks) = value.get("respawnShieldTicksRemaining") {
+            integer_within(ticks, "game save respawn shield ticks", 0, RESPAWN_SHIELD_TICKS)?;
+        }
         if version >= 48
             && (value["corpseConsumed"].as_bool().is_none()
                 || (value["corpseConsumed"] == true

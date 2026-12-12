@@ -77,6 +77,73 @@ fn loaded() -> LoadedBoneyard {
 }
 
 #[test]
+fn only_the_respawning_wizard_gets_a_five_second_shield_at_the_wave_boundary() {
+    use solomon_sim::boneyard::SolomonDig;
+    use solomon_sim::boneyard::encounter::{SolomonEncounter, SolomonPhase};
+    use solomon_sim::boneyard::waves::director::{WaveDirector, WavePhase};
+    use solomon_sim::secondary::presentation::player_magic_shield_plan;
+
+    let selection = |name: &str| NewGameSelection {
+        name: name.into(),
+        element: WizardElement::Ether,
+        discipline: WizardDiscipline::Mind,
+    };
+    let mut game = GameSession::new_participants(
+        vec![("owner".into(), selection("Owner")), ("peer".into(), selection("Peer"))],
+        GameSessionOptions::default(),
+    )
+    .unwrap();
+    game.install_boneyard(loaded()).unwrap();
+    let navigation = NavigationSet::for_scene(&game.boneyard.as_ref().unwrap().loaded);
+    let step = |game: &mut GameSession| {
+        game.step(
+            &Default::default(),
+            GameSessionTickContext { navigation: Some(&navigation), ..Default::default() },
+        );
+    };
+    game.damage_player("owner", 1000.0, game.ticks);
+    step(&mut game);
+    let world = game.boneyard.as_mut().unwrap();
+    assert_eq!(world.death_weapons.len(), 1);
+    let position = world.loaded.scene.spawn.position;
+    let mut encounter = SolomonEncounter::new(
+        &SolomonDig {
+            grave_position: position,
+            lantern_position: position,
+            position,
+            frame_program: vec![0, 3, 1],
+            ticks_per_frame: 5,
+        },
+        &world.loaded.seed,
+    );
+    encounter.phase = SolomonPhase::Gone;
+    encounter.run_event_id = 1;
+    world.encounter = Some(encounter);
+    let mut waves = WaveDirector::new(&world.loaded.seed, None);
+    waves.state.phase = WavePhase::WaveThreshold;
+    waves.state.population_threshold = 1;
+    waves.state.wave_ordinal = 1;
+    world.waves = Some(waves);
+    let combat = &mut game.participants.get_mut("owner").unwrap().player.combat;
+    combat.set_spectating();
+    combat.corpse_consumed = true;
+    step(&mut game);
+    assert!(game.boneyard.as_ref().unwrap().death_weapons.is_empty());
+    assert!(game.participants["owner"].lighting.death_weapon_painter_registration.is_none());
+    let restored = &game.participants["owner"].player.combat;
+    assert_eq!(restored.life_state, PlayerLifeState::Alive);
+    assert_eq!(restored.respawn_shield_ticks_remaining, 500);
+    assert!(restored.collision_enabled());
+    assert!(player_magic_shield_plan(None, 1.0, restored.respawn_shield_ticks_remaining).visible);
+    assert_eq!(game.participants["peer"].player.combat.respawn_shield_ticks_remaining, 0);
+    game.damage_player("owner", 1000.0, game.ticks);
+    step(&mut game);
+    let restored = &game.participants["owner"].player.combat;
+    assert_eq!(restored.current_health, restored.maximum_health);
+    assert_eq!(restored.respawn_shield_ticks_remaining, 499);
+}
+
+#[test]
 fn current_public_damage_emits_loss_then_rescue_once_and_keeps_hub_births_out_of_the_scene() {
     let fixture: Value = serde_json::from_str(include_str!(
         "fixtures/website/current-player-rescue-session-goldens.json"

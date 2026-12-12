@@ -121,6 +121,10 @@ pub fn apply_player_contacts_with_extensions(
         else {
             continue;
         };
+        // Intercept before the wizard's own shield, mana drains and status effects.
+        if participant.player.combat.respawn_shield_ticks_remaining > 0 {
+            continue;
+        }
         ContactStep {
             enhanced_effects: context.enhanced_effects,
             participant,

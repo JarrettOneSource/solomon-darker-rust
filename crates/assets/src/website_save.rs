@@ -184,6 +184,48 @@ mod tests {
     }
 
     #[test]
+    fn respawn_protection_restores_only_the_saved_duration() {
+        let fixture = current_runtime_fixture("save-active");
+        let case = fixture["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["accepted"] != false)
+            .unwrap();
+        let mut document = case["document"].clone();
+        let clock =
+            "/continuation/simulation/playerEntities/progressions/0/respawnShieldTicksRemaining";
+        let mut restored = super::restore(&document.to_string()).unwrap();
+        let player =
+            &mut restored.session.participants.get_mut(&restored.player_id).unwrap().player;
+        assert_eq!(player.combat.respawn_shield_ticks_remaining, 0);
+        player.combat.respawn_shield_ticks_remaining = 317;
+        let saved = super::create(super::CreateSaveOptions {
+            state: &restored.session,
+            player_id: &restored.player_id,
+            loaded_boneyard: restored.loaded_boneyard.as_ref(),
+            metadata: &restored.metadata,
+            party_rejoin_token: None,
+        })
+        .unwrap();
+        let resumed = super::restore(&saved).unwrap();
+        assert_eq!(
+            resumed.session.participants[&resumed.player_id]
+                .player
+                .combat
+                .respawn_shield_ticks_remaining,
+            317
+        );
+        document = serde_json::from_str(&saved).unwrap();
+        for invalid in [-1.0, 1.5, 501.0] {
+            *document.pointer_mut(clock).unwrap() = invalid.into();
+            assert!(
+                super::restore(&document.to_string()).unwrap_err().contains("respawn shield ticks")
+            );
+        }
+    }
+
+    #[test]
     fn saved_components_rebuild_runtime_and_reject_invalid_persistent_choices() {
         let fixture = current_runtime_fixture("save-migration");
         for case in fixture["cases"].as_array().unwrap() {

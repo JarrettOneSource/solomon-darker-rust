@@ -232,7 +232,11 @@ impl WizardView {
             },
             hit_alpha: player.combat.hit_overlay_alpha(tick),
             complex_lighting,
-            magic_shield: Some(player_magic_shield_plan(secondary, tick)),
+            magic_shield: Some(player_magic_shield_plan(
+                secondary,
+                tick,
+                player.combat.respawn_shield_ticks_remaining,
+            )),
             damage_x4_ticks_remaining,
             ground_life_state: Some(player.combat.life_state),
             ground_death_tick: player.combat.death_tick,

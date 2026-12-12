@@ -3,6 +3,33 @@
 These decisions preserve deterministic gameplay, save compatibility, and consistent
 behavior across native and WebAssembly builds.
 
+## Wave respawns give the returning wizard five seconds to act
+
+The session revives a fallen participant at the completed wave boundary.
+Combat grants 500 ticks of protection after the damage phase, including the
+last protected tick. The counter travels with the wizard in snapshots and
+saved games. Missing counters in earlier saves mean zero. Paused time does
+not spend the counter. Starting a new run clears it.
+
+The arriving wizard uses the Magic Shield bubble with an initial pulse.
+Contacts stop before status effects, mana drains and spell absorption.
+The wizard can spend mana on spells immediately and retain a cast shield
+after the five seconds end. Keeping the countdown separate from the spell
+also avoids granting the skill, triggering cooldowns or firing Explosive
+Shield on expiry. Cheat Death keeps its independent fading protection.
+Respawn clears the consumed corpse flag and retires the dropped equipment
+and painter registration from that death.
+
+## Level-up offers when the preferred pool is empty
+
+The retail picker favors learned skills and their dependents in large
+builds. When every preferred skill is capped, a picker that waits for
+100 draws before expanding the pool can open with zero cards. Both clients
+skip directly to the usual broad eligibility scan in that case. This keeps
+the private offer seed and gameplay shuffle separate and leaves ordinary
+draws unchanged. Purchasing a skill unlocks eligibility. Focus, level,
+dependencies and mana still affect the offers.
+
 ## Native desktop platform
 
 Native client saves and authority checkpoints share `solomon-storage`'s existing

@@ -56,16 +56,20 @@ pub fn leviathan_composite_plan(scale: f64) -> LeviathanCompositePlan {
 pub fn player_magic_shield_plan(
     player: Option<&SecondaryPlayerState>,
     tick: f64,
+    respawn_ticks: u64,
 ) -> PlayerMagicShieldPlan {
-    let Some(player) = player.filter(|player| player.magic_shield_absorb > 0.0) else {
+    let spell = player.filter(|player| player.magic_shield_absorb > 0.0);
+    if spell.is_none() && respawn_ticks == 0 {
         return PlayerMagicShieldPlan {
             alpha: 0.0,
             scale: PLAYER_MAGIC_SHIELD_SCALE,
             tint: WHITE,
             visible: false,
         };
-    };
-    let pulse = player.magic_shield_pulse_ticks as f64 * 0.05;
+    }
+    let arrival_pulse = respawn_ticks.saturating_sub(crate::combat::RESPAWN_SHIELD_TICKS - 30);
+    let pulse =
+        spell.map_or(0, |state| state.magic_shield_pulse_ticks).max(arrival_pulse) as f64 * 0.05;
     PlayerMagicShieldPlan {
         alpha: 0.5 * (pulse.max(1.0) - 1.0) + 0.25,
         scale: fround(
